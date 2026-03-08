@@ -1,5 +1,5 @@
 from sqlalchemy import Column, Integer, String, Boolean, DateTime
-from database.db import Base
+from database.base import Base
 import datetime
 
 class PodcastSlot(Base):
