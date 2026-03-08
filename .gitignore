@@ -1,33 +1,26 @@
-# Секреты и конфиги
-.env
-*.json
-!service_account.json.example  # Пример конфига можно оставить, оригинал - нет
-
 # Виртуальное окружение
+.venv/
+env/
 venv/
 ENV/
-env/
 
-# Python
+# Конфиденциальные файлы (САМОЕ ВАЖНОЕ)
+.env
+service_account.json
+*.json
+!requirements.json # Если вдруг такой есть, исключение
+
+# Docker данные
+postgres_data/
+
+# Python кэш
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
 
-# Базы данных
-*.sqlite3
-postgres_data/
-
-# IDE (PyCharm, VS Code)
-.idea/
+# Настройки IDE
 .vscode/
-*.swp
-*.swo
+.idea/
 
-# Система
-.DS_Store
-Thumbs.db
-
-# Docker
-.dockerignore
+# Логи
+*.log
