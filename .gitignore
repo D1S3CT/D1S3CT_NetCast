@@ -1,0 +1,33 @@
+# Секреты и конфиги
+.env
+*.json
+!service_account.json.example  # Пример конфига можно оставить, оригинал - нет
+
+# Виртуальное окружение
+venv/
+ENV/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Базы данных
+*.sqlite3
+postgres_data/
+
+# IDE (PyCharm, VS Code)
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Система
+.DS_Store
+Thumbs.db
+
+# Docker
+.dockerignore
