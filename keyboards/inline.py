@@ -42,3 +42,31 @@ def get_slot_detail_keyboard(channel_name: str) -> InlineKeyboardMarkup:
     builder.button(text="Назад к списку дат", callback_data=f"show_slots_{channel_name}")
     builder.adjust(1)
     return builder.as_markup()
+
+
+def get_slot_options_keyboard(slot) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+
+    # Список для проверки: (Текст, Значение из БД, суффикс для callback)
+    options = [
+        ("Пре-ролл", slot.is_preroll_busy, "preroll"),
+        ("Слот 1", slot.is_slot_1_busy, "slot1"),
+        ("Слот 2", slot.is_slot_2_busy, "slot2"),
+    ]
+
+    for label, is_busy, callback_part in options:
+        if is_busy:
+            # Если занято: кнопка с уведомлением, callback_data="none" (никуда не ведет)
+            builder.button(text=f"{label}: Занято", callback_data="none")
+        else:
+            # Если свободно: активная кнопка для бронирования
+            builder.button(text=f"{label}: Свободно", callback_data=f"book_{callback_part}_{slot.id}")
+
+    builder.button(text="Назад к выпускам", callback_data=f"show_slots_{slot.channel_name}")
+    builder.adjust(1)
+    return builder.as_markup()
+
+def get_after_order_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Вернуться к выбору каналов", callback_data="chose_channel")
+    return builder.as_markup()
