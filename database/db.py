@@ -19,3 +19,16 @@ async def init_db():
 async def get_unique_channels(session: AsyncSession):
     result = await session.execute(select(PodcastSlot.channel_name).distinct())
     return result.scalars().all()
+
+async def get_slots_by_channel(session: AsyncSession, channel_name: str):
+    # Берем все записи, где есть название выпуска
+    result = await session.execute(
+        select(PodcastSlot).where(PodcastSlot.channel_name == channel_name)
+    )
+    return result.scalars().all()
+
+async def get_slot_by_id(session: AsyncSession, slot_id: int):
+    result = await session.execute(
+        select(PodcastSlot).where(PodcastSlot.id == slot_id)
+    )
+    return result.scalar()
