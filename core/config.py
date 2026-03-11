@@ -11,11 +11,11 @@ load_dotenv(dotenv_path=env_path)
 
 #Вытаскиваю токен
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-DB_URL = os.getenv("DB_URL")
+DB_URL = os.getenv("DATABASE_URL")
 
 # Настройки Google
-SPREADSHEET_ID = "1m78mDMmKHh2AZXijI9_tq4HukC17Fvc-i8RO82lkZuo"
-GOOGLE_CREDS = "service_account.json"
+SPREADSHEET_ID = os.getenv("SPREADSHEET_ID")
+GOOGLE_CREDS = os.getenv("GOOGLE_CREDS")
 
 #Проверка
 if not BOT_TOKEN:

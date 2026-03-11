@@ -1,36 +1,53 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey
-from database.base import Base
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import relationship, declarative_base
 import datetime
 
-class PodcastSlot(Base):
-    __tablename__ = 'podcast_slots'
+Base = declarative_base()
 
-    id = Column(Integer, primary_key=True)
-    channel_name = Column(String) #Подкаст, Натан, Соло
-    guest_name = Column(String) #Выпуск
-    date_info = Column(String) #Плановая дата
 
-    #Цены
-    price_preroll = Column(Integer, nullable=True)
-    price_slot_1 = Column(Integer, nullable=True)
-    price_slot_2 = Column(Integer, nullable=True)
+class Channel(Base):
+    """Модель Каналы"""
+    __tablename__ = 'channels'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(255), nullable=False, unique=True)  # "Подкаст", "Натан", "Соло"
 
-    #Занятость
-    is_preroll_busy = Column(Boolean, nullable=True)
-    is_slot_1_busy = Column(Boolean, nullable=True)
-    is_slot_2_busy = Column(Boolean, nullable=True)
+    issues = relationship('Issue', back_populates='channel')
 
-    update_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
-class AdOrder(Base):
-    __tablename__ = 'ad_orders'
-    id = Column(Integer, primary_key=True)
-    slot_id = Column(Integer, ForeignKey('podcast_slots.id'))
-    channel_name = Column(String)
-    guest_name = Column(String)
-    slot_type = Column(String) # Например: "Слот 1" или "Пре-ролл"
-    user_name = Column(String)
-    company = Column(String)
-    contact = Column(String)
+class Issue(Base):
+    """Модель выпуски"""
+    __tablename__ = 'issues'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    title = Column(String(255), nullable=False)
+    planned_date = Column(String(255), nullable=False)  # String для гибких дат из таблиц
+    view_guarantee = Column(Integer, default=0)
+    channel_id = Column(Integer, ForeignKey('channels.id'), nullable=False)
+
+    channel = relationship('Channel', back_populates='issues')
+    slot_associations = relationship('IssueSlotAssociation', back_populates='issue', cascade="all, delete-orphan")
+
+    __table_args__ = (
+        UniqueConstraint('title', 'channel_id', name='_title_channel_uc'),
+    )
+
+
+class IssueSlotAssociation(Base):
+    """Таблица связей: конкретные слоты в выпуске"""
+    __tablename__ = 'issue_slot'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    issue_id = Column(Integer, ForeignKey('issues.id'), nullable=False)
+    slot_type = Column(String(50))  # "Пре-ролл", "1 слот", "2 слот"
+
+    is_available = Column(Boolean, default=True)
+    price = Column(Integer, default=0)
+
+    # Данные покупателя (для лидов из бота)
+    user_name = Column(String(255), nullable=True)
+    company = Column(String(255), nullable=True)
+    contact = Column(String(255), nullable=True)
     comment = Column(String, nullable=True)
+
+    payment_date = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    issue = relationship('Issue', back_populates='slot_associations')
