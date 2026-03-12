@@ -6,7 +6,7 @@ ENV/
 
 # Конфиденциальные файлы (САМОЕ ВАЖНОЕ)
 .env
-service_account.json
+core/service_account.json
 *.json
 !requirements.json # Если вдруг такой есть, исключение
 

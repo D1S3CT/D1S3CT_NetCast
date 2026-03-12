@@ -19,7 +19,7 @@ def get_channel_detail_keyboard(channel_name: str) -> InlineKeyboardMarkup:
 
     # Прямая связь
     builder.button(text="💬 Связаться с менеджером",
-                   url="https://t.me/smirnov_media_manager")  # Заменил на фиктивный юзернейм для примера
+                   url="https://t.me/+79534388409")  # Заменил на фиктивный юзернейм для примера
 
     builder.button(text="⬅️ Назад к списку каналов", callback_data="chose_channel")
 

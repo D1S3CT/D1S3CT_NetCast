@@ -2,21 +2,30 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-#Путь до корня проекта
+# Путь до корня проекта
 BASE_DIR = Path(__file__).resolve().parent.parent
 env_path = BASE_DIR / '.env'
 
-#Загрузка переменных из проекта
+# Загрузка переменных
 load_dotenv(dotenv_path=env_path)
 
-#Вытаскиваю токен
+# Основные токены
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-DB_URL = os.getenv("DATABASE_URL")
-
-# Настройки Google
 SPREADSHEET_ID = os.getenv("SPREADSHEET_ID")
 GOOGLE_CREDS = os.getenv("GOOGLE_CREDS")
 
-#Проверка
+# Сборка DATABASE_URL из запчастей
+DB_USER = os.getenv("DB_USER")
+DB_PASS = os.getenv("DB_PASS")
+DB_NAME = os.getenv("DB_NAME")
+DB_HOST = os.getenv("DB_HOST", "db")
+DB_PORT = os.getenv("DB_PORT", "5432")
+
+DATABASE_URL = f"postgresql+asyncpg://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+DB_URL = DATABASE_URL # Для совместимости с твоим кодом
+
+# Проверка критических данных
 if not BOT_TOKEN:
-    exit('Ошибка, BOT_TOKEN не найден в файле .env')
+    exit('Ошибка: BOT_TOKEN не найден в файле .env')
+if not DB_USER or not DB_PASS:
+    exit('Ошибка: Данные базы данных (DB_USER/DB_PASS) не найдены в .env')

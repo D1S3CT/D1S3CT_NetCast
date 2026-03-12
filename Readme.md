@@ -44,14 +44,31 @@ Bash
 
 ## 📂 Конфигурация (.env)
 
-Для работы в Docker-контейнере используйте имя сервиса `db` в строке подключения:
+Для корректной работы системы (как в Docker, так и при локальном запуске) создайте файл .env в корне проекта. Ниже приведен пример с фиктивными данными:
 
 Фрагмент кода
 
-`BOT_TOKEN=токен_бота`
-`DATABASE_URL=путь_к_бд`
-`SPREADSHEET_ID=id_таблицы`
-`GOOGLE_CREDS_PATH=service_account.json`
+```
+# --- Telegram Bot ---
+# Получить у @BotFather
+BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrsTUVwxyZ_12345
+
+# --- Database (PostgreSQL) ---
+# Эти данные используются Docker для создания базы и ботом для подключения.
+# Не используйте 'localhost' для DB_HOST внутри Docker, используйте 'db'.
+DB_USER=admin
+DB_PASS=my_secure_password_2026
+DB_NAME=netcast_bot
+DB_HOST=db
+DB_PORT=5432
+
+# --- Google API ---
+# ID берется из URL вашей таблицы: docs.google.com/spreadsheets/d/[ID_ТАБЛИЦЫ]/edit
+SPREADSHEET_ID=1m78mDMmKHh2AZXijI9_tq4HukC17Fvc-i8RO82lkZuo
+
+# Путь к JSON-файлу с ключами (относительно корня проекта)
+GOOGLE_CREDS=core/service_account.json
+```
 
 ---
 
@@ -66,9 +83,15 @@ Bash
 
 ## 🛡 Настройка Google Sheets API
 
-1. Получите JSON-ключ в [Google Cloud Console](https://console.cloud.google.com/).
-2. Сохраните его как `core/google_creds.json`.
-3. **Важно:** Дайте права «Редактор» (Editor) вашему сервисному почтовому адресу в самой Google Таблице.
+1. Консоль разработчика: Зайдите на Google Cloud Console.
+2. Проект: Создайте проект "NetCast Sync".
+3. Активация API: В разделе "APIs & Services" > "Library" включите Google Sheets API и Google Drive API.
+
+4. Сервисный аккаунт:
+   - Перейдите в "Credentials" > "Create Credentials" > "Service Account".
+   - После создания нажмите на него, выберите вкладку Keys -> Add Key -> Create new key (JSON).
+5. Файл ключа: Сохраните его как core/service_account.json (проверьте, чтобы имя совпадало с .env).
+6. Доступ к таблице: Скопируйте client_email из JSON-файла и добавьте его в настройках "Поделиться" вашей Google Таблицы с правами "Редактор".
 
 ---
 

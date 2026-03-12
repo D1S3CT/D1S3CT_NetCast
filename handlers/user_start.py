@@ -52,9 +52,11 @@ async def process_channel_selection(callback: CallbackQuery):
     channel_name = callback.data.split("_")[1]
     # Логика текстов остается прежней
     if channel_name == "Подкаст":
-        text = "🎙 **Подкаст Даниила Смирнова**\n🔗 [YouTube](https://www.youtube.com/@realdaniilsmirnov)\n\nНаш основной канал..."
+        text = ("🎙 **Подкаст Даниила Смирнова**\n🔗 [YouTube](https://www.youtube.com/@realdaniilsmirnov)\n\n"
+                "наш основной канал, где мы общаемся с учеными, политиками, предпринимателями, общественными деятелями, и другими людьми, меняющими настоящее.")
     elif channel_name == "Натан":
-        text = "**Авторский научпоп проект**\n🔗 [YouTube](https://www.youtube.com/@realsmirnoff)\n\nНаш авторский проект..."
+        text = ("**Авторский научпоп проект**\n🔗 [YouTube](https://www.youtube.com/@realsmirnoff)\n\n"
+                "наш авторский проект, в рамках которого мы простым языком рассказываем о фундаментальных экономических, политических, общественных явлениях и людях, меняющих настоящее.")
     else:
         text = f"**Канал: {channel_name}**"
 
