@@ -10,6 +10,7 @@ class Channel(Base):
     __tablename__ = 'channels'
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(255), nullable=False, unique=True)  # "Подкаст", "Натан", "Соло"
+    description = Column(String, nullable=True)
 
     issues = relationship('Issue', back_populates='channel')
 

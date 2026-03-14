@@ -20,7 +20,6 @@ router = Router()
 
 
 class OrderSlot(StatesGroup):
-    # slot_id здесь теперь будет ID из таблицы IssueSlotAssociation
     waiting_for_name = State()
     waiting_for_company = State()
     waiting_for_contact = State()
@@ -50,18 +49,36 @@ async def show_channels(callback: CallbackQuery):
 @router.callback_query(F.data.startswith("channel_"))
 async def process_channel_selection(callback: CallbackQuery):
     channel_name = callback.data.split("_")[1]
-    # Логика текстов остается прежней
-    if channel_name == "Подкаст":
-        text = ("🎙 **Подкаст Даниила Смирнова**\n🔗 [YouTube](https://www.youtube.com/@realdaniilsmirnov)\n\n"
-                "наш основной канал, где мы общаемся с учеными, политиками, предпринимателями, общественными деятелями, и другими людьми, меняющими настоящее.")
-    elif channel_name == "Натан":
-        text = ("**Авторский научпоп проект**\n🔗 [YouTube](https://www.youtube.com/@realsmirnoff)\n\n"
-                "наш авторский проект, в рамках которого мы простым языком рассказываем о фундаментальных экономических, политических, общественных явлениях и людях, меняющих настоящее.")
-    else:
-        text = f"**Канал: {channel_name}**"
 
-    await callback.message.edit_text(text=text, reply_markup=get_channel_detail_keyboard(channel_name),
-                                     parse_mode="Markdown")
+    async with async_session() as session:
+        from sqlalchemy import select
+        from database.models import Channel
+
+        # Ищем канал в БД по имени
+        stmt = select(Channel).where(Channel.name == channel_name)
+        result = await session.execute(stmt)
+        channel_obj = result.scalar_one_or_none()
+
+    # --- ЛОГИКА ВЫБОРА ТЕКСТА ---
+    # Если в БД нашли описание — берем его, если нет — используем твои заготовки
+    if channel_obj and channel_obj.description:
+        text = channel_obj.description
+    else:
+        # Твой старый "Fallback" (запасной вариант)
+        if channel_name == "Подкаст":
+            text = ("🎙 **Подкаст Даниила Смирнова**\n🔗 [YouTube](https://www.youtube.com/@realdaniilsmirnov)\n\n"
+                    "наш основной канал, где мы общаемся с учеными, политиками, предпринимателями, общественными деятелями, и другими людьми, меняющими настоящее.")
+        elif channel_name == "Натан":
+            text = ("**Авторский научпоп проект**\n🔗 [YouTube](https://www.youtube.com/@realsmirnoff)\n\n"
+                    "наш авторский проект, в рамках которого мы простым языком рассказываем о фундаментальных экономических, политических, общественных явлениях и людях, меняющих настоящее.")
+        else:
+            text = f"**Канал: {channel_name}**"
+
+    await callback.message.edit_text(
+        text=text,
+        reply_markup=get_channel_detail_keyboard(channel_name),
+        parse_mode="Markdown"
+    )
 
 
 # --- СПИСОК ВЫПУСКОВ (теперь работает с моделью Issue) ---
