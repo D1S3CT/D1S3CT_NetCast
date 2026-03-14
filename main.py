@@ -17,16 +17,6 @@ async def main():
     print('Проверка БД...')
     await init_db()
 
-    # Синхронизация с Google Sheets при старте
-    print('Синхронизация с Google Sheets...')
-    async with async_session() as session:
-        try:
-            await sync_sheets_to_db(session)
-        except Exception as e:
-            print(f'Ошибка синхронизации: {e}')
-            import traceback
-            traceback.print_exc()
-
     # Инициализация Бота
     bot = Bot(token=BOT_TOKEN)
 
@@ -38,6 +28,28 @@ async def main():
     # Роутеры
     dp.include_router(admin_router)
     dp.include_router(user_start.router)
+
+    # Создаем фоновую задачу для синхронизации, чтобы она не блокировала работу бота
+    async def periodic_sync():
+        while True:
+            print('--- Запуск плановой синхронизации ---')
+            async with async_session() as session:
+                try:
+                    await sync_sheets_to_db(session)
+                    print('--- Синхронизация завершена успешно ---')
+                except Exception as e:
+                    print(f'❌ Ошибка в цикле синхронизации: {e}')
+
+            # Ждем 10 минут перед следующим обновлением
+            # Это полностью решит проблему с ошибкой 429
+            await asyncio.sleep(600)
+
+            # Запускаем фоновую задачу
+
+    asyncio.create_task(periodic_sync())
+
+    # Запуск polling (основной цикл бота)
+    await dp.start_polling(bot)
 
     # Удаление остаточных вебхуков
     await bot.delete_webhook(drop_pending_updates=True)
