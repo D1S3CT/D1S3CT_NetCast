@@ -1,15 +1,18 @@
 import asyncio
 import logging
 from aiogram import Bot, Dispatcher
-from aiogram.fsm.storage.memory import MemoryStorage # Добавили хранилище для FSM
+from aiogram.fsm.storage.memory import MemoryStorage
 from core.config import BOT_TOKEN
 from database.db import init_db, async_session
 from handlers import user_start
+from handlers.admin import router as admin_router
 from api.sync import sync_sheets_to_db
+from middlewares.admin_check import AdminMiddleware
 
 logging.basicConfig(level=logging.INFO)
 
 async def main():
+
     # Инициализация БД
     print('Проверка БД...')
     await init_db()
@@ -28,12 +31,13 @@ async def main():
     bot = Bot(token=BOT_TOKEN)
 
     # Диспетчер с хранилищем состояний
-    # MemoryStorage подходит для MVP. Если бот перезагрузится, текущие анкеты сбросятся.
     storage = MemoryStorage()
     dp = Dispatcher(storage=storage)
+    dp.update.outer_middleware(AdminMiddleware())
 
     # Роутеры
     dp.include_router(user_start.router)
+    dp.include_router(admin_router)
 
     # Удаление остаточных вебхуков
     await bot.delete_webhook(drop_pending_updates=True)
