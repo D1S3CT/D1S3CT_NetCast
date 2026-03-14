@@ -35,13 +35,36 @@ async def cmd_start(message: Message):
     await message.answer(text=welcome_text, reply_markup=get_start_keyboard(), parse_mode="Markdown")
 
 
-# --- ВЫБОР КАНАЛА (без изменений) ---
+# --- ВЫБОР КАНАЛА ---
 @router.callback_query(F.data == "chose_channel")
 async def show_channels(callback: CallbackQuery):
     async with async_session() as session:
-        channels = await get_unique_channels(session)
-    await callback.answer()
-    await callback.message.edit_text("Выберите интересующий вас канал:", reply_markup=get_channels_keyboard(channels))
+        from sqlalchemy import select
+        from database.models import Channel
+
+        stmt = (
+            select(Channel)
+            .where(Channel.is_active.is_not(False))
+            .order_by(Channel.sort_index.asc())
+        )
+        result = await session.execute(stmt)
+        channels = result.scalars().all()
+
+        # ЛОГ ДЛЯ ТЕБЯ (посмотришь в консоль докера)
+        print(f"DEBUG: Найдено активных каналов: {len(channels)}")
+
+        channel_names = [ch.name for ch in channels]
+
+    if not channels:
+        return await callback.message.edit_text(
+            "😔 К сожалению, сейчас нет доступных каналов для бронирования.",
+            reply_markup=get_after_order_keyboard()
+        )
+
+    await callback.message.edit_text(
+        "Выберите интересующий вас канал:",
+        reply_markup=get_channels_keyboard(channel_names)
+    )
 
 
 # --- ОПИСАНИЕ КАНАЛА (без изменений) ---
@@ -58,12 +81,13 @@ async def process_channel_selection(callback: CallbackQuery):
         result = await session.execute(stmt)
         channel_obj = result.scalar_one_or_none()
 
+    if not channel_obj or not channel_obj.is_active:
+        return await callback.answer("⚠️ Этот канал временно недоступен для бронирования.", show_alert=True)
+
     # --- ЛОГИКА ВЫБОРА ТЕКСТА ---
-    # Если в БД нашли описание — берем его, если нет — используем твои заготовки
     if channel_obj and channel_obj.description:
         text = channel_obj.description
     else:
-        # Твой старый "Fallback" (запасной вариант)
         if channel_name == "Подкаст":
             text = ("🎙 **Подкаст Даниила Смирнова**\n🔗 [YouTube](https://www.youtube.com/@realdaniilsmirnov)\n\n"
                     "наш основной канал, где мы общаемся с учеными, политиками, предпринимателями, общественными деятелями, и другими людьми, меняющими настоящее.")
@@ -84,9 +108,27 @@ async def process_channel_selection(callback: CallbackQuery):
 @router.callback_query(F.data.startswith("show_slots_"))
 async def show_all_slots(callback: CallbackQuery):
     channel_name = callback.data.split("_")[2]
+
     async with async_session() as session:
-        # Эта функция теперь возвращает объекты Issue с подгруженными слотами
-        issues = await get_slots_by_channel(session, channel_name)
+        from sqlalchemy import select
+        from database.models import Issue, Channel
+
+        # Ищем канал, чтобы получить его ID
+        ch_stmt = select(Channel).where(Channel.name == channel_name)
+        channel_res = await session.execute(ch_stmt)
+        channel_obj = channel_res.scalar_one_or_none()
+
+        if not channel_obj:
+            return await callback.answer("Канал не найден")
+
+        # Получаем выпуски, отсортированные по дате
+        issue_stmt = (
+            select(Issue)
+            .where(Issue.channel_id == channel_obj.id)
+            .order_by(Issue.planned_date.asc())  # Сортировка по дате
+        )
+        issue_res = await session.execute(issue_stmt)
+        issues = issue_res.scalars().all()
 
     await callback.answer()
     await callback.message.edit_text(

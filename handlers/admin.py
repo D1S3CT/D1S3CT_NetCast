@@ -1,7 +1,8 @@
 from aiogram import Router, types, F
+from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from core.config import ADMIN_IDS
-from keyboards.admin_inline import get_admin_main_keyboard, get_pagination_keyboard
+from keyboards.admin_inline import get_admin_main_keyboard, get_pagination_keyboard, get_admin_channels_keyboard
 from aiogram.fsm.context import FSMContext
 from database.db import async_session
 from database.models import Channel, Issue, IssueSlotAssociation
@@ -11,6 +12,22 @@ from aiogram.types import InlineKeyboardMarkup
 from handlers.user_start import cmd_start
 
 router = Router()
+
+
+@router.message(Command("db_check"))
+async def check_db_debug(message: Message):
+    async with async_session() as session:
+        from sqlalchemy import func, select
+        from database.models import Channel, Issue
+
+        ch_count = (await session.execute(select(func.count()).select_from(Channel))).scalar()
+        iss_count = (await session.execute(select(func.count()).select_from(Issue))).scalar()
+
+        await message.answer(
+            f"📊 **Состояние БД:**\n"
+            f"Каналов: {ch_count}\n"
+            f"Выпусков: {iss_count}"
+        )
 
 # Фильтр проверяет, входит ли ID отправителя в список ADMIN_IDS
 @router.message(F.from_user.id.in_(ADMIN_IDS), F.text == "/admin")
@@ -92,6 +109,11 @@ async def choose_channel_to_edit(callback: types.CallbackQuery):
     for ch in channels:
         builder.button(text=ch.name, callback_data=f"edit_desc_{ch.id}")
     builder.adjust(1)
+
+    builder.row(types.InlineKeyboardButton(
+        text="⬅️ В меню админа",
+        callback_data="back_to_admin_main"
+    ))
 
     await callback.message.edit_text("Выберите канал для редактирования описания:", reply_markup=builder.as_markup())
 
@@ -186,55 +208,111 @@ async def save_new_price(message: Message, state: FSMContext):
     await state.clear()
 
 
-# В начало файла admin.py
-PROTECTED_CHANNELS = ["Натан", "Соло", "Подкаст"]
-
-
 @router.callback_query(F.data == "admin_manage_channels")
 async def manage_channels(callback: CallbackQuery):
     async with async_session() as session:
-        from database.models import Channel
         from sqlalchemy import select
-        channels = (await session.execute(select(Channel))).scalars().all()
+        from database.models import Channel
+
+        stmt = select(Channel).order_by(Channel.sort_index)
+        result = await session.execute(stmt)
+        channels = result.scalars().all()
+
+    # Если список пуст, выводим отладочное сообщение
+    if not channels:
+        return await callback.answer("В базе 0 каналов. Проверь синхронизацию.", show_alert=True)
+
+    from keyboards.admin_inline import get_admin_channels_keyboard
+    await callback.message.edit_text(
+        "📺 **Управление каналами**\n\n"
+        "🟢 — Активен | ⚪ — Скрыт\n"
+        "🔼/🔽 — Порядок вывода",
+        reply_markup=get_admin_channels_keyboard(channels)
+    )
+
+@router.callback_query(F.data.startswith("admin_ch_manage_"))
+async def admin_channel_card(callback: CallbackQuery):
+    channel_id = int(callback.data.split("_")[3])
+
+    async with async_session() as session:
+        channel = await session.get(Channel, channel_id)
+
+    status = "✅ Активен" if channel.is_active else "🚫 Скрыт"
+    toggle_text = "🙈 Скрыть" if channel.is_active else "👁 Показать"
 
     builder = InlineKeyboardBuilder()
-    for ch in channels:
-        # Если канал в списке защищенных, добавляем замок
-        prefix = "🔒" if ch.name in PROTECTED_CHANNELS else "🗑"
-        callback_data = "noop" if ch.name in PROTECTED_CHANNELS else f"delete_ch_{ch.id}"
-        builder.button(text=f"{prefix} {ch.name}", callback_data=callback_data)
-
-    builder.button(text="➕ Добавить канал (не из Excel)", callback_data="add_manual_channel")
-    builder.button(text="⬅️ Назад", callback_data="back_to_admin_main")
+    builder.button(text=toggle_text, callback_data=f"toggle_ch_{channel.id}")
+    builder.button(text="⬅️ К списку каналов", callback_data="admin_manage_channels")
     builder.adjust(1)
 
     await callback.message.edit_text(
-        "📺 **Управление каналами**\n\n"
-        "Системные каналы (из Excel) защищены от удаления.\n"
-        "Остальные можно удалять или добавлять вручную.",
+        f"📺 **Управление каналом: {channel.name}**\n\nСтатус: {status}",
         reply_markup=builder.as_markup()
     )
 
 
-@router.callback_query(F.data.startswith("delete_ch_"))
-async def delete_channel_confirm(callback: CallbackQuery):
+@router.callback_query(F.data.startswith("toggle_ch_"))
+async def process_toggle_channel(callback: CallbackQuery):
     channel_id = int(callback.data.split("_")[2])
     async with async_session() as session:
         channel = await session.get(Channel, channel_id)
-        if channel.name in PROTECTED_CHANNELS:
-            return await callback.answer("❌ Этот канал нельзя удалить!", show_alert=True)
-
-        await session.delete(channel)
+        channel.is_active = not channel.is_active
         await session.commit()
+        await callback.answer(f"Статус изменен!")
 
-    await callback.answer("✅ Канал удален")
+    await admin_channel_card(callback)  # Обновляем карточку
+
+
+@router.callback_query(F.data.startswith(("ch_up_", "ch_down_")))
+async def process_channel_reorder(callback: CallbackQuery):
+    data_parts = callback.data.split("_")
+    action = data_parts[1]  # up или down
+    ch_id = int(data_parts[2])
+
+    async with async_session() as session:
+        from sqlalchemy import select
+        # Получаем все каналы, отсортированные по текущему индексу
+        res = await session.execute(select(Channel).order_by(Channel.sort_index))
+        all_channels = list(res.scalars().all())
+
+        # 1. ПРОВЕРКА И ПЕРЕИНДЕКСАЦИЯ (если индексы битые или одинаковые)
+        for i, c in enumerate(all_channels):
+            c.sort_index = i
+
+        # Находим текущий канал в этом списке
+        current_idx = next((i for i, c in enumerate(all_channels) if c.id == ch_id), None)
+
+        if current_idx is None:
+            return await callback.answer("Канал не найден")
+
+        target_idx = None
+        if action == "up" and current_idx > 0:
+            target_idx = current_idx - 1
+        elif action == "down" and current_idx < len(all_channels) - 1:
+            target_idx = current_idx + 1
+
+        if target_idx is not None:
+            # Меняем местами sort_index текущего и целевого каналов
+            all_channels[current_idx].sort_index, all_channels[target_idx].sort_index = \
+                all_channels[target_idx].sort_index, all_channels[current_idx].sort_index
+
+            await session.commit()
+            await callback.answer("Порядок изменен")
+        else:
+            await callback.answer("Дальше нельзя ⛔")
+
+    # Обновляем меню управления каналами
     await manage_channels(callback)
 
+
 @router.callback_query(F.data == "view_as_client")
-async def view_as_client(callback: CallbackQuery, state: FSMContext):
-    # Устанавливаем в FSM специальный флаг
+async def view_as_client_mode(callback: CallbackQuery, state: FSMContext):
+    # Устанавливаем флаг, который мы проверяем в user_start.py
     await state.update_data(force_client_view=True)
-    await callback.answer("🕶 Режим клиента включен. Теперь вы видите кнопки бронирования.")
-    # Перенаправляем на выбор канала
+
+    # Чтобы админ сразу увидел список каналов как обычный юзер,
+    # вызываем хендлер выбора каналов из клиентского файла
     from handlers.user_start import show_channels
+
+    await callback.answer("Включен режим предпросмотра")
     await show_channels(callback)

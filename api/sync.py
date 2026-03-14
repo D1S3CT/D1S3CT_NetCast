@@ -1,7 +1,7 @@
 import gspread
 import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func, update
 from database.models import Channel, Issue, IssueSlotAssociation
 from core.config import SPREADSHEET_ID, GOOGLE_CREDS
 
@@ -9,10 +9,25 @@ from core.config import SPREADSHEET_ID, GOOGLE_CREDS
 async def get_or_create_channel(session: AsyncSession, name: str):
     res = await session.execute(select(Channel).where(Channel.name == name))
     channel = res.scalar_one_or_none()
+
     if not channel:
-        channel = Channel(name=name)
+        max_idx_res = await session.execute(select(func.max(Channel.sort_index)))
+        max_val = max_idx_res.scalar()
+        max_idx = max_val if max_val is not None else 0
+
+        channel = Channel(
+            name=name,
+            is_active=True,
+            sort_index=max_idx + 1
+        )
         session.add(channel)
         await session.flush()
+    else:
+        if channel.is_active is None:
+            channel.is_active = True
+        if channel.sort_index is None:
+            channel.sort_index = 0
+
     return channel
 
 
@@ -25,6 +40,12 @@ def clean_price(val):
 
 
 async def sync_sheets_to_db(session: AsyncSession):
+    # 1. Сначала «лечим» существующие каналы, если у них NULL в новых полях
+    await session.execute(
+        update(Channel).where(Channel.is_active == None).values(is_active=True, sort_index=0)
+    )
+    await session.commit()
+
     gc = gspread.service_account(filename=GOOGLE_CREDS)
     sh = gc.open_by_key(SPREADSHEET_ID)
 
@@ -33,28 +54,34 @@ async def sync_sheets_to_db(session: AsyncSession):
     for sheet_name in target_sheets:
         try:
             worksheet = sh.worksheet(sheet_name)
-            data = worksheet.get_all_values()
-            if not data: continue
 
-            headers = data[0]
-            rows_data = data[1:]
+            # --- ГИБКОЕ ЧТЕНИЕ (РЕШАЕТ ПРОБЛЕМУ ДУБЛИКАТОВ) ---
+            all_values = worksheet.get_all_values()
+            if not all_values:
+                continue
+
+            headers = [str(h).strip().lower() for h in all_values[0]]
+            rows_data = []
+            for row in all_values[1:]:
+                # zip создаст словарь, даже если в headers есть одинаковые имена
+                rows_data.append(dict(zip(headers, row)))
+            # --------------------------------------------------
+
             channel = await get_or_create_channel(session, sheet_name)
 
-            for row_list in rows_data:
-                row_dict = {headers[i]: row_list[i] for i in range(min(len(headers), len(row_list)))}
-
-                title = str(row_dict.get('выпуск', '')).strip()
-                date_str = str(row_dict.get('плановая дата', '')).strip()
-                guarantee = clean_price(row_dict.get('гарант', 0))
+            for row_dict in rows_data:
+                title = row_dict.get('выпуск', '').strip()
+                date_str = row_dict.get('плановая дата', '').strip()
 
                 if not title or not date_str:
                     continue
+
+                guarantee = clean_price(row_dict.get('гарант', 0))
 
                 res = await session.execute(
                     select(Issue).where(Issue.title == title, Issue.channel_id == channel.id)
                 )
                 issue = res.scalar_one_or_none()
-
                 if not issue:
                     issue = Issue(title=title, planned_date=date_str, view_guarantee=guarantee, channel_id=channel.id)
                     session.add(issue)
@@ -63,21 +90,27 @@ async def sync_sheets_to_db(session: AsyncSession):
                     issue.planned_date = date_str
                     issue.view_guarantee = guarantee
 
-                # Настройка слотов
+                # Маппинг слотов
                 if sheet_name == "Подкаст":
-                    # У подкаста могут быть дубли имен колонок, gspread их иногда читает как 'кто', 'кто.1'
-                    slots_data = [
-                        ("Пре-ролл", row_dict.get('кто'), row_dict.get('Пре-ролл')),
-                        ("1 слот", row_dict.get('кто.1'), row_dict.get('1 слот')),
-                        ("2 слот", row_dict.get('кто.2'), row_dict.get('2 слот'))
+                    slots_map = [
+                        ("Пре-ролл", "кто пре-ролл", "пре-ролл"),
+                        ("1 слот", "кто 1", "1 слот"),
+                        ("2 слот", "кто 2", "2 слот")
                     ]
                 else:
-                    slots_data = [
-                        ("1 слот", row_dict.get('кто'), row_dict.get('1 слот')),
-                        ("2 слот", row_dict.get('кто.1'), row_dict.get('2 слот'))
+                    slots_map = [
+                        ("1 слот", "кто 1", "1 слот"),
+                        ("2 слот", "кто 2", "2 слот")
                     ]
 
-                for s_type, who_val, price_val in slots_data:
+                for s_type, who_key, price_key in slots_map:
+                    who_val = str(row_dict.get(who_key, "")).strip()
+                    price_val = row_dict.get(price_key, 0)
+
+                    invalid_values = ["", "0", "-", "none", "null", "false", "свободно", "пусто"]
+                    is_busy_excel = who_val.lower() not in invalid_values
+                    excel_price = clean_price(price_val)
+
                     assoc_res = await session.execute(
                         select(IssueSlotAssociation).where(
                             IssueSlotAssociation.issue_id == issue.id,
@@ -85,9 +118,6 @@ async def sync_sheets_to_db(session: AsyncSession):
                         )
                     )
                     assoc = assoc_res.scalar_one_or_none()
-
-                    is_busy_excel = bool(str(who_val).strip())
-                    excel_price = clean_price(price_val)
 
                     if not assoc:
                         session.add(IssueSlotAssociation(
@@ -97,17 +127,17 @@ async def sync_sheets_to_db(session: AsyncSession):
                             price=excel_price if excel_price > 0 else None
                         ))
                     else:
-                        # УМНОЕ СЛИЯНИЕ
-                        if not assoc.user_name:  # Если в боте нет ручной брони
+                        if not assoc.user_name:
                             assoc.is_available = not is_busy_excel
+                        else:
+                            assoc.is_available = False
 
-                        if excel_price > 0:  # Если в Excel есть цена — она главная
+                        if excel_price > 0:
                             assoc.price = excel_price
-                        # Если в Excel 0, а в БД уже есть цена от админа — не трогаем её
 
-            print(f"Обработан лист: {sheet_name}")
+            print(f"✅ Лист '{sheet_name}' синхронизирован.")
         except Exception as e:
-            print(f"Ошибка листа {sheet_name}: {e}")
+            print(f"❌ Ошибка в '{sheet_name}': {e}")
 
     await session.commit()
 
@@ -124,7 +154,7 @@ async def export_order_to_sheets(order):
 
     worksheet.append_row([
         datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-        order.issue.channel.name if order.issue else "-",
+        order.issue.channel.name if order.issue and order.issue.channel else "-",
         order.issue.title if order.issue else "-",
         order.slot_type,
         order.user_name,

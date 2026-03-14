@@ -11,6 +11,8 @@ class Channel(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(255), nullable=False, unique=True)  # "Подкаст", "Натан", "Соло"
     description = Column(String, nullable=True)
+    is_active = Column(Boolean, default=True)
+    sort_index = Column(Integer, default=0)
 
     issues = relationship('Issue', back_populates='channel')
 
