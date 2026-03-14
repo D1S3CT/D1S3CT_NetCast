@@ -36,8 +36,8 @@ async def main():
     dp.update.outer_middleware(AdminMiddleware())
 
     # Роутеры
-    dp.include_router(user_start.router)
     dp.include_router(admin_router)
+    dp.include_router(user_start.router)
 
     # Удаление остаточных вебхуков
     await bot.delete_webhook(drop_pending_updates=True)

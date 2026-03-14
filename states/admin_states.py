@@ -5,3 +5,9 @@ class AdminEdit(StatesGroup):
 
 class AdminState(StatesGroup):
     view_leads_page = State() # Для хранения номера страницы
+
+class AdminPrices(StatesGroup):
+    selecting_channel = State()
+    selecting_issue = State()
+    selecting_slot = State()
+    entering_price = State()

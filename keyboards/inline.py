@@ -49,19 +49,18 @@ def get_slot_options_keyboard(issue, channel_name: str):
 
     sorted_slots = sorted(issue.slot_associations, key=lambda x: x.slot_type)
 
-    for assoc in sorted_slots:
-        status_emoji = "🟢" if assoc.is_available else "🔴"
-        price_text = f"{assoc.price}₽" if assoc.price and assoc.price > 0 else "Цена по запросу"
-
-        if assoc.is_available:
-            cb_data = f"book_{assoc.slot_type}_{assoc.id}"
+    for assoc in issue.slot_associations:
+        # Определяем статус
+        if not assoc.is_available:
+            status_text = "❌ Занято"
+            callback_data = "noop"  # Кнопка не нажимается
         else:
-            cb_data = "slot_busy"
+            # Проверяем цену
+            price_val = f"{assoc.price} руб." if assoc.price else "Цена по запросу"
+            status_text = f"✅ Свободно — {price_val}"
+            callback_data = f"book_{assoc.slot_type}_{assoc.id}"
 
-        builder.button(
-            text=f"{status_emoji} {assoc.slot_type} — {price_text}",
-            callback_data=cb_data
-        )
+        builder.button(text=f"{assoc.slot_type}: {status_text}", callback_data=callback_data)
 
     # Используем переданную строку, а не связь из БД
     builder.button(text="⬅️ К списку дат", callback_data=f"show_slots_{channel_name}")

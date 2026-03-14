@@ -12,7 +12,6 @@ from keyboards.inline import (
     get_slot_options_keyboard,
     get_after_order_keyboard
 )
-# Импортируем НОВЫЕ функции запросов и НОВЫЕ модели
 from database.db import async_session, get_unique_channels, get_slots_by_channel, get_slot_by_id
 from api.sync import export_order_to_sheets
 
@@ -98,8 +97,9 @@ async def show_all_slots(callback: CallbackQuery):
 
 
 # --- ДЕТАЛИ ВЫПУСКА ---
+
 @router.callback_query(F.data.startswith("slot_info_"))
-async def process_slot_info(callback: CallbackQuery):
+async def process_slot_info(callback: CallbackQuery, state: FSMContext, is_admin: bool = False):
     issue_id = int(callback.data.split("_")[2])
 
     async with async_session() as session:
@@ -107,28 +107,58 @@ async def process_slot_info(callback: CallbackQuery):
         from database.models import Issue
         from sqlalchemy import select
 
-        # Загружаем выпуск и его слоты
+        # Загружаем выпуск со всеми связями
         result = await session.execute(
             select(Issue)
             .where(Issue.id == issue_id)
-            .options(joinedload(Issue.slot_associations), joinedload(Issue.channel))  # Подгружаем и канал тоже!
+            .options(
+                joinedload(Issue.slot_associations),
+                joinedload(Issue.channel)
+            )
         )
-        issue = result.unique().scalar()
-        channel_name = issue.channel.name  # Сохраняем имя, пока сессия открыта
+        issue = result.unique().scalar_one_or_none()
 
-    text = (
-        f"🎙 **{issue.title}**\n"
-        f"Плановая дата: {issue.planned_date}\n\n"
-        "Ниже представлены доступные рекламные позиции:"
-    )
+    if not issue:
+        return await callback.answer("⚠️ Выпуск не найден или был удален.", show_alert=True)
+
+    channel_name = issue.channel.name
+
+    # ПРОВЕРКА: Не включен ли принудительный режим клиента у админа?
+    fsm_data = await state.get_data()
+    is_client_view = fsm_data.get("force_client_view", False)
+
+    # Логика разделения интерфейса
+    if is_admin and not is_client_view:
+        # --- РЕЖИМ АДМИНИСТРАТОРА ---
+        text = (
+            f"⚙️ **Редактор цен: {issue.title}**\n"
+            f"Канал: {channel_name}\n\n"
+            "Нажмите на слот, чтобы изменить его стоимость:"
+        )
+        from keyboards.admin_inline import get_admin_slot_edit_keyboard
+        reply_markup = get_admin_slot_edit_keyboard(issue)
+    else:
+        # --- РЕЖИМ КЛИЕНТА (или просмотр админом) ---
+        text = (
+            f"🎙 **{issue.title}**\n"
+            f"📅 Дата: {issue.planned_date}\n"
+            f"📈 Гарант: {issue.view_guarantee}\n\n"
+            "Доступные рекламные позиции:"
+        )
+        # Здесь мы используем твою обычную клавиатуру для заказов
+        reply_markup = get_slot_options_keyboard(issue, channel_name)
 
     await callback.answer()
-    # Передаем и issue, и сохраненное имя канала
-    await callback.message.edit_text(
-        text=text,
-        reply_markup=get_slot_options_keyboard(issue, channel_name),
-        parse_mode="Markdown"
-    )
+
+    try:
+        await callback.message.edit_text(
+            text=text,
+            reply_markup=reply_markup,
+            parse_mode="Markdown"
+        )
+    except Exception as e:
+        # Если сообщение не изменилось (например, нажали ту же кнопку), игнорируем ошибку
+        pass
 
 
 # --- FSM: БРОНИРОВАНИЕ (Принимает ID ассоциации) ---

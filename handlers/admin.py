@@ -1,11 +1,11 @@
 from aiogram import Router, types, F
-from aiogram.types import Message
+from aiogram.types import Message, CallbackQuery
 from core.config import ADMIN_IDS
 from keyboards.admin_inline import get_admin_main_keyboard, get_pagination_keyboard
 from aiogram.fsm.context import FSMContext
 from database.db import async_session
 from database.models import Channel, Issue, IssueSlotAssociation
-from states.admin_states import AdminEdit
+from states.admin_states import AdminEdit, AdminPrices
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.types import InlineKeyboardMarkup
 from handlers.user_start import cmd_start
@@ -141,3 +141,100 @@ async def back_to_admin(callback: types.CallbackQuery):
         "🛠 **Панель администратора**",
         reply_markup=get_admin_main_keyboard()
     )
+
+
+@router.callback_query(F.data.startswith("admin_set_price_"))
+async def process_admin_price_click(callback: CallbackQuery, state: FSMContext):
+    # Извлекаем ID ассоциации (в твоем случае это 49)
+    assoc_id = int(callback.data.split("_")[3])
+
+    # Сохраняем ID в состояние, чтобы знать, какую запись обновлять
+    await state.update_data(edit_assoc_id=assoc_id)
+
+    await callback.message.answer(
+        "💰 **Установка цены**\n\n"
+        "Введите новую стоимость (только цифры) или напишите 'Нет', чтобы оставить 'Цену по запросу':"
+    )
+    # Переключаем админа в режим ожидания ввода текста
+    await state.set_state(AdminPrices.entering_price)
+    await callback.answer()
+
+
+@router.message(AdminPrices.entering_price)
+async def save_new_price(message: Message, state: FSMContext):
+    data = await state.get_data()
+    assoc_id = data['edit_assoc_id']
+    text = message.text.strip().lower()
+
+    async with async_session() as session:
+        from database.models import IssueSlotAssociation
+        # Находим нужный слот в базе
+        assoc = await session.get(IssueSlotAssociation, assoc_id)
+
+        if text == "нет":
+            assoc.price = None
+            res_text = "✅ Цена сброшена (будет 'По запросу')"
+        elif text.isdigit():
+            assoc.price = int(text)
+            res_text = f"✅ Новая цена установлена: {text} руб."
+        else:
+            return await message.answer("⚠️ Пожалуйста, введите число или слово 'Нет'")
+
+        await session.commit()
+
+    await message.answer(res_text, reply_markup=get_admin_main_keyboard())
+    await state.clear()
+
+
+# В начало файла admin.py
+PROTECTED_CHANNELS = ["Натан", "Соло", "Подкаст"]
+
+
+@router.callback_query(F.data == "admin_manage_channels")
+async def manage_channels(callback: CallbackQuery):
+    async with async_session() as session:
+        from database.models import Channel
+        from sqlalchemy import select
+        channels = (await session.execute(select(Channel))).scalars().all()
+
+    builder = InlineKeyboardBuilder()
+    for ch in channels:
+        # Если канал в списке защищенных, добавляем замок
+        prefix = "🔒" if ch.name in PROTECTED_CHANNELS else "🗑"
+        callback_data = "noop" if ch.name in PROTECTED_CHANNELS else f"delete_ch_{ch.id}"
+        builder.button(text=f"{prefix} {ch.name}", callback_data=callback_data)
+
+    builder.button(text="➕ Добавить канал (не из Excel)", callback_data="add_manual_channel")
+    builder.button(text="⬅️ Назад", callback_data="back_to_admin_main")
+    builder.adjust(1)
+
+    await callback.message.edit_text(
+        "📺 **Управление каналами**\n\n"
+        "Системные каналы (из Excel) защищены от удаления.\n"
+        "Остальные можно удалять или добавлять вручную.",
+        reply_markup=builder.as_markup()
+    )
+
+
+@router.callback_query(F.data.startswith("delete_ch_"))
+async def delete_channel_confirm(callback: CallbackQuery):
+    channel_id = int(callback.data.split("_")[2])
+    async with async_session() as session:
+        channel = await session.get(Channel, channel_id)
+        if channel.name in PROTECTED_CHANNELS:
+            return await callback.answer("❌ Этот канал нельзя удалить!", show_alert=True)
+
+        await session.delete(channel)
+        await session.commit()
+
+    await callback.answer("✅ Канал удален")
+    await manage_channels(callback)
+
+@router.callback_query(F.data == "view_as_client")
+async def view_as_client(callback: CallbackQuery, state: FSMContext):
+    # Устанавливаем в FSM специальный флаг
+    await state.update_data(force_client_view=True)
+    await callback.answer("🕶 Режим клиента включен. Теперь вы видите кнопки бронирования.")
+    # Перенаправляем на выбор канала
+    from handlers.user_start import show_channels
+    await show_channels(callback)
