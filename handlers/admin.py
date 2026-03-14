@@ -1,6 +1,8 @@
 from aiogram import Router, types, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
+from sqlalchemy.orm import joinedload
+
 from core.config import ADMIN_IDS
 from keyboards.admin_inline import get_admin_main_keyboard, get_pagination_keyboard, get_admin_channels_keyboard
 from aiogram.fsm.context import FSMContext
@@ -316,3 +318,65 @@ async def view_as_client_mode(callback: CallbackQuery, state: FSMContext):
 
     await callback.answer("Включен режим предпросмотра")
     await show_channels(callback)
+
+
+from sqlalchemy import func
+
+
+@router.callback_query(F.data == "admin_analytics")
+async def show_analytics(callback: CallbackQuery):
+    async with async_session() as session:
+        from database.models import Channel, Issue, IssueSlotAssociation
+        from sqlalchemy import select
+
+        # 1. Общее количество заявок
+        total_leads_stmt = select(func.count()).select_from(IssueSlotAssociation).where(
+            IssueSlotAssociation.user_name.is_not(None))
+        total_leads = (await session.execute(total_leads_stmt)).scalar() or 0
+
+        # 2. Аналитика по каналам (Конверсия)
+        # Получаем все каналы и их слоты
+        channels_stmt = select(Channel).options(
+            joinedload(Channel.issues).joinedload(Issue.slot_associations)
+        )
+
+        # Но лучше выведем красивый список:
+        res = await session.execute(select(Channel))
+        channels = res.scalars().all()
+
+        analytics_text = f"📊 **Аналитика сети**\n\n"
+        analytics_text += f"Всего успешных заявок: `{total_leads}`\n"
+        analytics_text += "────────────────────\n"
+
+        # Считаем популярность типов слотов
+        slot_popularity = {}
+
+        analytics_text += "📈 **Конверсия каналов:**\n"
+        for ch in channels:
+            total_slots = 0
+            booked_slots = 0
+
+            # Собираем данные по выпускам этого канала
+            stmt = select(IssueSlotAssociation).join(Issue).where(Issue.channel_id == ch.id)
+            slots = (await session.execute(stmt)).scalars().all()
+
+            for s in slots:
+                total_slots += 1
+                if not s.is_available:  # Слот занят
+                    booked_slots += 1
+                    slot_popularity[s.slot_type] = slot_popularity.get(s.slot_type, 0) + 1
+
+            perc = (booked_slots / total_slots * 100) if total_slots > 0 else 0
+            analytics_text += f"• {ch.name}: `{perc:.1f}%` ({booked_slots}/{total_slots})\n"
+
+        analytics_text += "────────────────────\n"
+        analytics_text += "🔝 **Популярность позиций:**\n"
+        # Сортируем слоты по популярности
+        sorted_slots = sorted(slot_popularity.items(), key=lambda item: item[1], reverse=True)
+        for s_type, count in sorted_slots:
+            analytics_text += f"• {s_type}: `{count}` раз\n"
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="⬅️ Назад", callback_data="back_to_admin_main")
+
+    await callback.message.edit_text(analytics_text, reply_markup=builder.as_markup(), parse_mode="Markdown")

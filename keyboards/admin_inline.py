@@ -6,7 +6,7 @@ def get_admin_main_keyboard():
     builder.button(text="📋 Список всех заявок", callback_data="admin_view_leads")
     builder.button(text="✍️ Изменить описание каналов", callback_data="admin_edit_texts")
     builder.button(text="📺 Управление каналами", callback_data="admin_manage_channels")
-    builder.button(text="📊 Аналитика (скоро)", callback_data="admin_analytics")
+    builder.button(text="📊 Аналитика", callback_data="admin_analytics")
     builder.button(text="⬅️ Назад в меню", callback_data="back_to_start")
     builder.adjust(1)
     return builder.as_markup()
