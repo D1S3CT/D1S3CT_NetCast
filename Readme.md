@@ -68,6 +68,9 @@ SPREADSHEET_ID=1m78mDMmKHh2AZXijI9_tq4HukC17Fvc-i8RO82lkZuo
 
 # Путь к JSON-файлу с ключами (относительно корня проекта)
 GOOGLE_CREDS=core/service_account.json
+
+#Админы являются ID аккаунта в телеграм, можно добавить новый или заменить в любой момент
+ADMIN_IDS=123456789,987654321
 ```
 
 ---

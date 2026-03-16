@@ -1,8 +1,8 @@
 from aiogram import Router, types, F
 from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery
-from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from keyboards.client_kb import get_start_keyboard
 from keyboards.inline import (
@@ -15,15 +15,9 @@ from keyboards.inline import (
 from database.db import async_session, get_unique_channels, get_slots_by_channel, get_slot_by_id
 from api.sync import export_order_to_sheets
 
+from states.user_states import OrderSlot
+
 router = Router()
-
-
-class OrderSlot(StatesGroup):
-    waiting_for_name = State()
-    waiting_for_company = State()
-    waiting_for_contact = State()
-    waiting_for_comment = State()
-
 
 # --- СТАРТ (без изменений) ---
 @router.message(CommandStart())
@@ -37,7 +31,7 @@ async def cmd_start(message: Message):
 
 # --- ВЫБОР КАНАЛА ---
 @router.callback_query(F.data == "chose_channel")
-async def show_channels(callback: CallbackQuery):
+async def show_channels(callback: CallbackQuery, builder=None):
     async with async_session() as session:
         from sqlalchemy import select
         from database.models import Channel
@@ -56,14 +50,34 @@ async def show_channels(callback: CallbackQuery):
         channel_names = [ch.name for ch in channels]
 
     if not channels:
-        return await callback.message.edit_text(
-            "😔 К сожалению, сейчас нет доступных каналов для бронирования.",
-            reply_markup=get_after_order_keyboard()
-        )
+        # Создаем клавиатуру с одной кнопкой возврата в ГЛАВНОЕ МЕНЮ
+        builder = InlineKeyboardBuilder()
+        builder.button(text="⬅️ В главное меню", callback_data="back_to_main")
+
+        # Используем try-except на случай, если пользователь нажмет кнопку дважды
+        try:
+            return await callback.message.edit_text(
+                "😔 К сожалению, сейчас нет доступных каналов для бронирования.",
+                reply_markup=builder.as_markup()
+            )
+        except Exception:
+            return await callback.answer()
 
     await callback.message.edit_text(
         "Выберите интересующий вас канал:",
         reply_markup=get_channels_keyboard(channel_names)
+    )
+
+@router.callback_query(F.data == "back_to_main")
+async def process_back_to_main(callback: CallbackQuery):
+    welcome_text = (
+        "**Добро пожаловать в рекламную сеть подкастов!**\n\n"
+        "Выберите действие ниже, чтобы продолжить:"
+    )
+    await callback.message.edit_text(
+        text=welcome_text,
+        reply_markup=get_start_keyboard(),
+        parse_mode="Markdown"
     )
 
 

@@ -24,10 +24,8 @@ DB_PORT = os.getenv("DB_PORT", "5432")
 DATABASE_URL = f"postgresql+asyncpg://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 DB_URL = DATABASE_URL
 
-ADMIN_IDS = [
-    5056637215,
-    1265551874
-]
+ADMIN_IDS = [int(admin_id.strip()) for admin_id in os.getenv("ADMIN_IDS", "").split(",") if admin_id.strip()]
+MANAGER_URL = os.getenv("MANAGER_URL")
 
 # Проверка критических данных
 if not BOT_TOKEN:

@@ -1,5 +1,6 @@
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.types import InlineKeyboardMarkup
+from core.config import MANAGER_URL
 
 
 def get_channels_keyboard(channels: list) -> InlineKeyboardMarkup:
@@ -19,7 +20,7 @@ def get_channel_detail_keyboard(channel_name: str) -> InlineKeyboardMarkup:
 
     # Прямая связь
     builder.button(text="💬 Связаться с менеджером",
-                   url="https://t.me/+79534388409")  # Заменил на фиктивный юзернейм для примера
+                   url=MANAGER_URL)  # Заменил на фиктивный юзернейм для примера
 
     builder.button(text="⬅️ Назад к списку каналов", callback_data="chose_channel")
 
